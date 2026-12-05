@@ -39,13 +39,27 @@ namespace CattleCat.Domain.Tests
             if (!valid) Assert.That(result.Conflict, Is.EqualTo(StockTimelineConflict.CountMismatch));
         }
         [TestCase(8,14)][TestCase(12,11)]
-        public void SameDayOrderIsIncomeThenObservationsThenOutcomes(int income, int outcome)
+        public void SameDayOrderIsIncomeThenTreatmentsThenOutcomesThenCounts(int income, int outcome)
         {
-            var rows = new[] {M(outcome,12),M(17,35),M(5,35),M(income,35)};
+            var rows = new[] {M(outcome,12),M(17,35),M(5,23),M(income,35)};
             var result = StockTimeline.Evaluate(rows);
             Assert.That(result.IsValid, Is.True);
             Assert.That(result.ProjectedStock, Is.EqualTo(23));
             Assert.That(StockTimeline.Evaluate(rows.Reverse()).IsValid, Is.True);
+        }
+        [TestCase(20, true, false)][TestCase(20, true, true)]
+        [TestCase(30, false, false)][TestCase(30, false, true)]
+        public void ClosingCountDoesNotLimitTreatmentBeforeSameDayExit(int quantity, bool valid, bool reverse)
+        {
+            var rows = new[] {M(8,30,-1),M(17,30),M(14,10),M(5,quantity)};
+            var result = StockTimeline.Evaluate(reverse ? rows.Reverse() : rows);
+            Assert.That(result.IsValid, Is.EqualTo(valid));
+            Assert.That(result.ProjectedStock, Is.EqualTo(20));
+            if (!valid) Assert.Multiple(() => {
+                Assert.That(result.Conflict, Is.EqualTo(StockTimelineConflict.CountMismatch));
+                Assert.That(result.AvailableStock, Is.EqualTo(20));
+                Assert.That(result.RequestedQuantity, Is.EqualTo(30));
+            });
         }
         [TestCase(-1, true)][TestCase(1, false)][TestCase(0, true)]
         public void EntryMustPrecedeOrShareObservationDate(int incomeDay, bool valid)

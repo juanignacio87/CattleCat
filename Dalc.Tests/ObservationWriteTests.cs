@@ -70,7 +70,27 @@ namespace Dalc.Tests
         [Test] public void NeutralDeactivationIsLogicalAndDoesNotRemoveOtherRows()
         {Income();Treatment();Assert.That(writer.Deactivate(2).IsSuccess,Is.True);Assert.That(db.Records.Count,Is.EqualTo(2));Assert.That(db.Records[1].Activo,Is.Zero);}
         [Test] public void BatchUsesDailyOrderAndIsAtomic()
-        {Assert.That(writer.CreateMany(new[]{R(14,12),R(17,35),R(5,35),R(8,35)}).IsSuccess,Is.True);Assert.That(db.Records.Count,Is.EqualTo(4));Assert.That(db.Commits,Is.EqualTo(1));}
+        {Assert.That(writer.CreateMany(new[]{R(14,12),R(17,35),R(5,23),R(8,35)}).IsSuccess,Is.True);Assert.That(db.Records.Count,Is.EqualTo(4));Assert.That(db.Commits,Is.EqualTo(1));}
+        [TestCase(20,true)][TestCase(30,false)]
+        public void HistoricalCountIsRevalidatedBeforeLaterIncome(int count, bool valid)
+        {
+            db.Records.AddRange(new[]{R(8,30,id:1),R(14,10,1,2),R(5,count,1,3)});
+            var before = db.Records.Select(r => r.Id + ":" + r.Total + ":" + r.Activo).ToArray();
+            var result = writer.Create(R(8,5,2));
+            Assert.That(result.IsSuccess, Is.EqualTo(valid));
+            Assert.That(db.Records.Count, Is.EqualTo(valid ? 4 : 3));
+            Assert.That(db.Records.Sum(r => r.OperationId == 8 ? r.Total : r.OperationId == 14 ? -r.Total : 0),
+                Is.EqualTo(valid ? 25 : 20));
+            if (valid) { Assert.That(db.Saves, Is.EqualTo(1)); Assert.That(db.Commits, Is.EqualTo(1)); }
+            else {
+                Assert.That(result.Status, Is.EqualTo(RecordWriteStatus.CountMismatch));
+                Assert.That(result.ConflictDate, Is.EqualTo(Start.AddDays(1)));
+                Assert.That(result.AvailableStock, Is.EqualTo(20));
+                Assert.That(db.Saves, Is.Zero); Assert.That(db.Commits, Is.Zero);
+                Assert.That(db.Rollbacks, Is.EqualTo(1)); Assert.That(db.Events, Does.Not.Contain("Add"));
+                Assert.That(db.Records.Select(r => r.Id + ":" + r.Total + ":" + r.Activo), Is.EqualTo(before));
+            }
+        }
         [Test] public void InvalidBatchStagesNothing()
         {Rejected(writer.CreateMany(new[]{R(8,35),R(17,36)}),RecordWriteStatus.OperationExceedsStock);Assert.That(db.Records,Is.Empty);Assert.That(db.Events,Does.Not.Contain("Add"));}
         [TestCase(6,true)][TestCase(8,false)]

@@ -5,7 +5,7 @@ namespace CattleCat.Domain.Stock
 {
     public static class StockTimeline
     {
-        // One lot/category. Daily convention: incomes, observations/counts, outcomes.
+        // One lot/category. Daily convention: incomes, treatments, outcomes, closing counts.
         // No input order or time component may decide whether an observation is valid.
         public static StockTimelineResult Evaluate(IEnumerable<StockMovement> movements)
         {
@@ -16,12 +16,10 @@ namespace CattleCat.Domain.Stock
             {
                 stock = unchecked(stock + day.Where(m => m.Effect == StockEffect.Positive).Sum(m => m.Quantity));
                 if (stock < 0) return new StockTimelineResult(false, day.Key, stock, StockTimelineConflict.NegativeStock);
-                foreach (var observation in day.Where(m => m.Behavior == StockOperationBehavior.Count ||
-                    m.Behavior == StockOperationBehavior.ExistingAnimals).OrderBy(m => m.OperationId).ThenBy(m => m.Quantity))
+                foreach (var observation in day.Where(m => m.Behavior == StockOperationBehavior.ExistingAnimals).OrderBy(m => m.OperationId).ThenBy(m => m.Quantity))
                 {
-                    var conflict = observation.Behavior == StockOperationBehavior.Count
-                        ? (observation.Quantity == stock ? StockTimelineConflict.None : StockTimelineConflict.CountMismatch)
-                        : (stock > 0 && observation.Quantity <= stock ? StockTimelineConflict.None : StockTimelineConflict.OperationExceedsStock);
+                    var conflict = stock > 0 && observation.Quantity <= stock
+                        ? StockTimelineConflict.None : StockTimelineConflict.OperationExceedsStock;
                     if (conflict != StockTimelineConflict.None)
                         return new StockTimelineResult(false, day.Key, stock, conflict,
                             observation.OperationId, observation.Quantity, stock);
@@ -41,6 +39,13 @@ namespace CattleCat.Domain.Stock
                         available -= outcome.Quantity;
                     }
                     return new StockTimelineResult(false, day.Key, stock, StockTimelineConflict.NegativeStock);
+                }
+                foreach (var count in day.Where(m => m.Behavior == StockOperationBehavior.Count)
+                    .OrderBy(m => m.OperationId).ThenBy(m => m.Quantity))
+                {
+                    if (count.Quantity != stock)
+                        return new StockTimelineResult(false, day.Key, stock, StockTimelineConflict.CountMismatch,
+                            count.OperationId, count.Quantity, stock);
                 }
             }
             return new StockTimelineResult(true, null, stock);

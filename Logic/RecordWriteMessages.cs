@@ -53,12 +53,13 @@ namespace Logic
                 case RecordWriteStatus.OperationExceedsStock:
                 case RecordWriteStatus.CountMismatch:
                     string detail = result.Status == RecordWriteStatus.CountMismatch
-                        ? $"No se puede guardar el conteo. El stock calculado para esa fecha es {result.AvailableStock} y el conteo informado es {result.RequestedQuantity}."
-                        : $"No se puede guardar el registro. Había {result.AvailableStock} animales disponibles, pero la operación indica {result.RequestedQuantity}.";
-                    string prefix = result.IsRetroactiveConflict ? "No se puede guardar el cambio porque dejaría inválida una operación posterior.\n\n" : "";
+                        ? $"El conteo en conflicto no coincide con el stock al cierre de esa fecha. El stock calculado es {result.AvailableStock} y el conteo informado es {result.RequestedQuantity}."
+                        : $"La operación en conflicto indica una cantidad superior al stock disponible. Había {result.AvailableStock} animales disponibles, pero la operación indica {result.RequestedQuantity}.";
+                    // Dates alone do not establish whether the requested change caused the conflict.
+                    const string prefix = "No se pudo guardar el cambio. La cronología propuesta contiene una operación en conflicto.\n\n";
                     return prefix + detail + $"\nFecha: {result.ConflictDate:dd/MM/yyyy}\nOperación: {OperationName(result.OperationId)}\nLote: {context.LotName}\nCategoría: {context.CategoryName}";
                 case RecordWriteStatus.StockConflict:
-                    return $"No se puede guardar el cambio porque provocaría stock negativo.\n\nFecha del conflicto: {result.ConflictDate:dd/MM/yyyy}\nStock proyectado: {result.ProjectedStock}";
+                    return $"No se pudo guardar el cambio. La cronología propuesta presenta stock negativo.\n\nFecha del conflicto: {result.ConflictDate:dd/MM/yyyy}\nStock proyectado: {result.ProjectedStock}";
                 case RecordWriteStatus.InvalidRequest: return "Los datos del registro no son válidos.";
                 default: return "No se pudo completar la operación por un error técnico. Actualice los datos antes de volver a intentar.";
             }

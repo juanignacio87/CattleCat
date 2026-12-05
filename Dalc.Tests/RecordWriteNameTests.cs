@@ -57,7 +57,7 @@ namespace Dalc.Tests
             var result = writer.Create(R(17, 35, 7));
             var message = Describe(result);
             Assert.That(message, Is.EqualTo(
-                "No se puede guardar el registro. Había 23 animales disponibles, pero la operación indica 35.\n" +
+                "No se pudo guardar el cambio. La cronología propuesta contiene una operación en conflicto.\n\nLa operación en conflicto indica una cantidad superior al stock disponible. Había 23 animales disponibles, pero la operación indica 35.\n" +
                 "Fecha: 13/11/2026\nOperación: Antidiarreico\nLote: Prueba_F1B_LOTE\nCategoría: Terneros"));
             Assert.That(message, Does.Not.Contain("Lote: 8").And.Not.Contain("Categoría: 2"));
             Assert.That(result.LotId, Is.EqualTo(8));
@@ -70,7 +70,7 @@ namespace Dalc.Tests
             db.Records.Add(R(8, 35, id: 1));
             var result = writer.Create(R(5, 34, 8));
             Assert.That(Describe(result), Is.EqualTo(
-                "No se puede guardar el conteo. El stock calculado para esa fecha es 35 y el conteo informado es 34.\n" +
+                "No se pudo guardar el cambio. La cronología propuesta contiene una operación en conflicto.\n\nEl conteo en conflicto no coincide con el stock al cierre de esa fecha. El stock calculado es 35 y el conteo informado es 34.\n" +
                 "Fecha: 14/11/2026\nOperación: Conteo\nLote: Prueba_F1B_LOTE\nCategoría: Terneros"));
         }
 
@@ -81,8 +81,7 @@ namespace Dalc.Tests
             db.Records.Add(R(17, 35, 7, 2));
             var result = writer.Create(R(14, 12, 4));
             Assert.That(Describe(result), Is.EqualTo(
-                "No se puede guardar el cambio porque dejaría inválida una operación posterior.\n\n" +
-                "No se puede guardar el registro. Había 23 animales disponibles, pero la operación indica 35.\n" +
+                "No se pudo guardar el cambio. La cronología propuesta contiene una operación en conflicto.\n\nLa operación en conflicto indica una cantidad superior al stock disponible. Había 23 animales disponibles, pero la operación indica 35.\n" +
                 "Fecha: 13/11/2026\nOperación: Antidiarreico\nLote: Prueba_F1B_LOTE\nCategoría: Terneros"));
             Assert.That(db.Records.Count, Is.EqualTo(2));
         }

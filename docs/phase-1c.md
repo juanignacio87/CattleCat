@@ -24,13 +24,15 @@ El catálogo procede de los IDs y controles del código existente; no se consult
 ## Convención intradiaria
 No hay orden persistido dentro de una fecha. Se ignora la hora y se valida:
 1. Todas las entradas y nacimientos del día.
-2. Todos los conteos y operaciones sobre animales existentes.
+2. Todas las operaciones sobre animales existentes, con el stock previo a los egresos.
 3. Todas las salidas y muertes, comprobando el saldo de cierre.
+4. Todos los conteos, que deben coincidir exactamente con el saldo de cierre y no lo ajustan.
 
 Los conteos y tratamientos no consumen animales entre sí. Un tratamiento de 35 y una
 salida de 12 el mismo día son compatibles si había 35 antes de las salidas.
 El orden de la colección no altera el resultado. Si hay varios conflictos en un día,
-se informa de forma determinista por ID de operación y cantidad; entre grupos se
+se respeta el orden de las fases anteriores y, dentro de cada fase, se informa
+de forma determinista por ID de operación y cantidad; entre grupos se
 prioriza fecha y después el orden de lote/categoría.
 
 ## Ejemplo de regresión
@@ -66,6 +68,14 @@ Se mantiene el rechazo previo de cantidades cero o negativas, incluso para conte
 Pruebas puras de dominio y sesiones transaccionales en memoria, sin SQL Server.
 Se conservan las 109 pruebas previas; las expectativas de neutras sin stock se adaptan
 a la regla nueva y los fixtures de rollback usan conteos válidos para alcanzar el fallo.
+Ejemplo: stock inicial 30, tratamiento 30, salida 10 y conteo 20 el mismo día son válidos.
+Un conteo de 30 en esa fecha es incompatible con el cierre de 20 y puede bloquear una
+entrada posterior. Se revalida toda la historia sin ignorar ni corregir registros.
+Los mensajes describen el conflicto de la cronología propuesta con una acción neutra:
+las fechas por sí solas no demuestran que el cambio haya causado el conflicto.
+El cotejo de los IDs 1–18 con el catálogo real y la detección de conteos históricos
+incompatibles requieren una revisión de datos separada.
+
 Datos históricos con tratamientos/conteos inválidos pueden bloquear futuras escrituras
 sobre su grupo. No se reparan automáticamente. La prueba funcional WPF queda para el usuario.
 No se ejecuta la aplicación, ningún inicializador ni comandos EF durante la validación.
