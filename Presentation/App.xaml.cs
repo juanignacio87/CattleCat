@@ -13,5 +13,12 @@ namespace Presentation
     /// </summary>
     public partial class App : Application
     {
+#if NET10_0_OR_GREATER
+        public App()
+        {
+            System.Data.Common.DbProviderFactories.RegisterFactory(
+                "System.Data.SqlClient", System.Data.SqlClient.SqlClientFactory.Instance);
+        }
+#endif
     }
 }
