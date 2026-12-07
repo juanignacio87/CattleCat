@@ -54,8 +54,8 @@ Las eliminaciones de registros, usuarios, establecimientos y lotes son lógicas.
 
 - C#
 - WPF
-- .NET Framework 4.7.2
-- Entity Framework 6
+- .NET Framework 4.7.2 y .NET 10 (WPF: `net10.0-windows`)
+- Entity Framework 6.5.2
 - LINQ
 - SQL Server / SQL Server Express
 - XAML
@@ -72,40 +72,82 @@ La solución separa responsabilidades en proyectos o capas:
 
 ## Requisitos
 
-- Windows 10 o superior.
-- Visual Studio 2022 con la carga de trabajo **Desarrollo de escritorio de .NET**.
-- .NET Framework 4.7.2 Developer Pack.
-- SQL Server Express o SQL Server.
-- SQL Server Management Studio, recomendado para administrar la base de datos.
+- Windows x64 para la publicación autocontenida de .NET 10; incluye su runtime de escritorio.
+- Para compilar: SDK .NET 10, .NET Framework 4.7.2 Developer Pack y un IDE compatible con el destino elegido.
+- Una instancia SQL Server o SQL Server Express accesible. El esquema se ha probado en SQL Server Express 2019; no se certifican aquí otras versiones.
+- SQL Server Management Studio u otro cliente que ejecute T-SQL conservando Unicode.
+- Una cuenta de aprovisionamiento con permisos para crear la base, crear tablas y relaciones en `dbo`, consultar metadatos (`VIEW DEFINITION`) e insertar el catálogo. `db_owner` sobre la base nueva sirve para aprovisionar; no es un requisito para la cuenta de la aplicación.
+- La cuenta de la aplicación debe poder leer las seis tablas e insertar/actualizar `Farms`, `Lots`, `Users` y `Records`. No necesita permisos de administración del servidor ni para crear o alterar el esquema.
 
-## Configuración de la base de datos
+## Primera instalación: base SQL Server nueva
 
-La configuración predeterminada espera una instancia local de SQL Server Express y utiliza autenticación integrada de Windows:
+Este recorrido crea un esquema nuevo. No es una migración de datos ni un mecanismo de reparación de una base existente. No requiere MDF/LDF, restauraciones, comandos EF, migraciones ni seeders. El instalador de la aplicación no instala SQL Server ni aprovisiona la base.
 
-```xml
-<add name="ModelConfig"
-     connectionString="data source=.\SQLEXPRESS;initial catalog=FarmDB;integrated security=True;MultipleActiveResultSets=True;App=EntityFramework"
-     providerName="System.Data.SqlClient" />
-```
+1. Mantener cerrada CattleCat. Elegir la instancia y el nombre de una base nueva; comprobar en el administrador SQL que no exista y crearla vacía. La creación es una operación administrativa separada: los scripts siguientes nunca crean ni eliminan bases.
+2. Abrir una conexión directamente a esa base con la cuenta de aprovisionamiento. Comprobar su identidad con esta consulta de solo lectura:
 
-La cadena debe estar presente en los archivos `App.config` correspondientes. No contiene usuario ni contraseña: SQL Server autentica la cuenta actual de Windows.
-
-Si la instancia posee otro nombre, sustituya `.\SQLEXPRESS` por el nombre correspondiente antes de iniciar la aplicación.
-
-## Ejecución local
-
-1. Clonar el repositorio:
-
-   ```bash
-   git clone https://github.com/juanignacio87/CattleCat.git
+   ```sql
+   SELECT CONVERT(nvarchar(128), SERVERPROPERTY('ServerName')) AS ServerName,
+          DB_NAME() AS DatabaseName;
    ```
 
-2. Abrir la solución en Visual Studio.
-3. Restaurar los paquetes NuGet.
-4. Verificar la cadena de conexión de `ModelConfig`.
-5. Crear o restaurar la base de datos `FarmDB` y aplicar las migraciones o el script SQL incluido en el repositorio.
-6. Establecer `Presentation` como proyecto de inicio.
-7. Compilar y ejecutar la solución.
+3. Copiar [database/01-schema.sql](database/01-schema.sql) y [database/02-catalogue.sql](database/02-catalogue.sql) a la carpeta de ejecución. En **ambas copias**, sustituir los `NULL` de `@ExpectedServer` y `@ExpectedDatabase` por los valores exactos comprobados en el paso anterior. Guardar como Unicode. No modificar los valores versionados para cada instalación ni guardar credenciales en los scripts.
+4. Ejecutar `01-schema.sql` completo y sin transacción exterior. Comprueba el destino, rechaza bases del sistema y exige una base sin objetos de usuario visibles con `VIEW DEFINITION`. Crea seis tablas y cinco claves foráneas en una única transacción. Una segunda ejecución sobre ese esquema debe rechazarse; no borra ni reemplaza objetos.
+5. Ejecutar `02-catalogue.sql` completo, en la misma base. Deben quedar **7 categorías y 18 operaciones** con los IDs que utiliza el código. Devuelve el catálogo y los contadores de filas insertadas. La repetición del catálogo inserta cero filas y conserva las existentes. Un ID con nombre incompatible, un `Heads` preexistente distinto de `NULL`, IDs duplicados o adicionales provoca rechazo sin cambios parciales. No aceptar aliases ni corregir nombres automáticamente.
+6. Configurar `ModelConfig` en el anfitrión WPF con esa misma instancia/base y `providerName="System.Data.SqlClient"`. Mantener EF6 y su proveedor SQL Server. Ejemplo con marcadores que deben reemplazarse:
+
+   ```xml
+   <add name="ModelConfig"
+        connectionString="Data Source=SERVIDOR\INSTANCIA;Initial Catalog=BASE_NUEVA;Integrated Security=True;MultipleActiveResultSets=True;Encrypt=True;TrustServerCertificate=False"
+        providerName="System.Data.SqlClient" />
+   ```
+
+   La cuenta de Windows que inicia CattleCat debe tener acceso a esa base. El cifrado requiere un certificado del servidor confiable cuyo nombre coincida con el nombre de conexión; resolverlo antes de abrir la aplicación. No introducir contraseñas ni desactivar la validación del certificado como parte del aprovisionamiento.
+
+   Al compilar, editar `Presentation/App.config` y volver a compilar. En una publicación, configurar la copia desplegada: `Presentation.exe.config` para `net472` o `Presentation.dll.config` para .NET 10. No modificar el paquete original ni las bibliotecas de otras capas. Antes del primer arranque, dentro de la sección `entityFramework` existente, agregar la configuración siguiente para que EF6 no intente inicializar automáticamente la base aprovisionada:
+
+   ```xml
+   <contexts>
+     <context type="Entities.Model, Entities" disableDatabaseInitialization="true" />
+   </contexts>
+   ```
+
+   Conservar la declaración de la sección EF6, los proveedores y las demás opciones existentes. Si ya hay `contexts`, agregar la entrada sin duplicar el elemento.
+7. Abrir CattleCat y entrar en **Establecimientos**: la lista debe estar vacía. Crear el establecimiento y un lote dentro de él. Abrir **Administrar usuarios** y crear un usuario activo; estos datos se crean desde la UI, no se precargan en los scripts.
+8. En **Operaciones**, seleccionar establecimiento, lote, usuario y **Terneros (ID 2)**; marcar solo **Entrada (ID 8)**, indicar cantidad **20** y una fecha válida no futura. Guardar una sola vez. Comprobar el mensaje de éxito, una fila en **Total** y saldo **20** en **Rodeo**.
+9. Cerrar mediante el botón normal, volver a abrir y comprobar que persisten el mismo movimiento y el saldo. La prueba de primera instalación debe verificar también desde una conexión independiente que existe exactamente un registro activo y que se conserva su ID.
+
+### Catálogos aprobados y nombres históricos
+
+Las categorías iniciales son: **1 Novillos engorde; 2 Terneros; 3 Toros; 4 Vacas cría; 5 Vaquillonas cría; 6 Vaquillonas engorde; 8 Vacas engorde**. El conjunto es `{1, 2, 3, 4, 5, 6, 8}`: no se asigna significado ni se agrega la categoría 7. `Heads` se inicializa a `NULL`; las existencias se calculan a partir de movimientos, no de un stock precargado.
+
+Las dieciocho operaciones y sus IDs figuran explícitamente en `02-catalogue.sql` y coinciden con `LegacyStockOperationCatalog`. Los nombres no cambian el comportamiento por ID. Se conservan estas diferencias existentes:
+
+| ID | Nombre para bases nuevas | Rótulo WPF existente | Nombre observado en catálogo local auditado |
+|---:|---|---|---|
+| 10 | `I.R.9` | `IR9` | `IRN9` |
+| 16 | `Sarna` | `Sarna/Garrapata` | `Sarna/Garrapata` |
+
+No son aliases aceptados por el script ni se actualizan bases existentes. Cargar el catálogo nuevo no cambia los rótulos de WPF; los mensajes actuales usan `I.R.9` y `Sarna`.
+
+### Plan de verificación del aprovisionamiento
+
+La adaptación versionada requiere una nueva validación conjunta en una base desechable autorizada por separado:
+
+1. Verificar instancia y ausencia de una base nueva; crearla y marcar su propiedad con un identificador único desde el arnés externo de prueba. Los scripts versionados no incluyen nombres ni marcadores de laboratorio.
+2. Con las copias de ejecución, comprobar primero que destino sin completar, destino distinto, base del sistema y esquema no vacío se rechazan antes de escribir. Para la comprobación de vacío se considera cualquier objeto de usuario, incluido el marcador si se implementara como tabla: el arnés debe usar una propiedad extendida.
+3. Aplicar ambos scripts en orden; cotejar las seis tablas, tipos, nulabilidad, claves primarias y cinco relaciones contra el DDL, y todos los pares del catálogo con 7/18 filas. Las otras cuatro tablas deben seguir vacías.
+4. Repetir solo el catálogo: contadores 0/0 y ambas tablas completas idénticas antes y después. Repetir el esquema debe fallar conservando esquema y datos.
+5. Crear una fixture incompatible en un ID previsto y dejar otro ID esperado ausente; capturar ambas tablas, ejecutar el catálogo y exigir rechazo, igualdad total antes/después y que el ID ausente siga sin insertarse. La fixture queda fuera de los scripts de distribución.
+6. Tras autorizar también la ejecución de WPF, recorrer los pasos 7 a 9 con datos propios de la prueba, guardas externas y el inicializador desactivado. No convertir esta comprobación pendiente en una afirmación de validación de los nuevos archivos.
+7. Cerrar procesos y conexiones. Eliminar solo la base creada por el arnés, después de comprobar instancia, nombre e identificador de propiedad; confirmar su ausencia y no forzar desconexiones. La decisión de confianza TLS para esa ejecución debe resolverse por separado y no copiarse al repositorio.
+
+## Ejecución local desde fuentes
+
+1. Clonar el repositorio y abrir la solución en un entorno compatible con el destino WPF elegido.
+2. Restaurar paquetes y compilar `Presentation` en `net472` o `net10.0-windows`.
+3. Seguir **Primera instalación** para aprovisionar una base nueva y configurar el anfitrión antes de iniciarlo. Para una base existente, revisar su compatibilidad por separado; no aplicar este esquema inicial encima.
+4. Establecer `Presentation` como proyecto de inicio o ejecutar su publicación conservando todos los archivos de salida.
 
 ## Flujo principal
 
